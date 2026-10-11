@@ -1,5 +1,7 @@
 # dsh-panellist
 
+English | [简体中文](README.zh-CN.md)
+
 The management plugin for the Panellist in the DSH (DeepSeek Harness) client.
 
 The Panellist is the column on the left of the session UI: the global entries contributed by individual plugins — plugins, automation tasks, skill center, memory system, SSH, MCP connectors… They come from different plugins, each declares its own order, and each decides its own icon and name.

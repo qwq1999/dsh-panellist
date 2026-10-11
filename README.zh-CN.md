@@ -1,5 +1,7 @@
 # dsh-panellist
 
+[English](README.md) | 简体中文
+
 DSH（DeepSeek Harness）客户端「面板列表」的管理插件。
 
 面板列表（panellist）是会话界面左侧那一列由各个插件贡献的全局入口——插件、自动化任务、技能中心、记忆系统、SSH、MCP 连接器……它们来自不同的插件，顺序由各自声明，图标与名称也由各自决定。
