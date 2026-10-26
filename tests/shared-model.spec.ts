@@ -3,7 +3,14 @@
  * README.zh-CN.md §2.2 plus the takeover rules of §2.3/§2.8/§2.10.
  */
 import { describe, expect, it } from 'vitest'
-import { emptyProfileConfig, groupRailId, type ProfileConfig } from '../src/shared/config.ts'
+import {
+  emptyProfileConfig,
+  groupRailId,
+  profileMentionsShellMore,
+  SHELL_MORE_ID,
+  SHELL_MORE_ORDER,
+  type ProfileConfig,
+} from '../src/shared/config.ts'
 import { buildPlan, ORDER_STEP, type Plan, type RegisteredPanel } from '../src/shared/model.ts'
 
 const PANELS: RegisteredPanel[] = ['a', 'b', 'c', 'd', 'e'].map((id, index) => ({
@@ -35,6 +42,52 @@ function rowOrders(plan: Plan): (number | null)[] {
     ? plan.groups.get(row.id)?.order ?? null
     : plan.panels.get(row.id)?.order ?? null))
 }
+
+describe('buildPlan: the shell’s More row', () => {
+  /** The synthetic registration the controller appends to every contributor list. */
+  const WITH_MORE: RegisteredPanel[] = [
+    ...PANELS,
+    { id: SHELL_MORE_ID, label: 'More', order: SHELL_MORE_ORDER },
+  ]
+
+  it('is appended after every unplaced panel', () => {
+    const plan = buildPlan(WITH_MORE, profile())
+    expect(plan.rows.map(row => row.id)).toEqual(['a', 'b', 'c', 'd', 'e', SHELL_MORE_ID])
+    // Nothing is written until the sequence says something, so it keeps its slot.
+    expect(plan.reordering).toBe(false)
+    expect(plan.panels.get(SHELL_MORE_ID)?.order).toBeNull()
+  })
+
+  it('takes a slot like any other row when the sequence places it', () => {
+    const plan = buildPlan(WITH_MORE, shape(['b', SHELL_MORE_ID, 'a']))
+    expect(plan.rows.map(row => row.id)).toEqual(['b', SHELL_MORE_ID, 'a', 'c', 'd', 'e'])
+    expect(rowOrders(plan)).toEqual([10, 20, 30, 40, 50, 60])
+    expect(plan.panels.get(SHELL_MORE_ID)?.order).toBe(2 * ORDER_STEP)
+  })
+
+  it('keeps its own name and no icon, whatever the config says', () => {
+    const plan = buildPlan(WITH_MORE, profile({
+      sequence: [{ type: 'entry', id: SHELL_MORE_ID }],
+      entries: { [SHELL_MORE_ID]: { label: 'Elsewhere', icon: { kind: 'builtin', name: 'star' }, hidden: true } },
+    }))
+    const panel = plan.panels.get(SHELL_MORE_ID)
+    // Name and glyph belong to the shell: it renders the row, not us.
+    expect(panel?.label).toBe('More')
+    expect(panel?.icon).toBeNull()
+    // Visibility is ours — the shell has no idea the row was hidden.
+    expect(panel?.hidden).toBe(true)
+  })
+
+  it('cannot be folded into a group', () => {
+    const plan = buildPlan(WITH_MORE, shape([{ group: 'group:g1', members: [SHELL_MORE_ID, 'a', 'b'] }]))
+    expect(plan.groups.get('group:g1')?.members.map(member => member.id)).toEqual(['a', 'b'])
+    expect(plan.panels.get(SHELL_MORE_ID)?.suppressed).toBe(false)
+    expect(plan.rows.at(-1)?.id).toBe(SHELL_MORE_ID)
+    // Dropping it from the group is silent, not a "missing member".
+    expect(plan.missingMembers).not.toContain(SHELL_MORE_ID)
+    expect(plan.warnings).toHaveLength(0)
+  })
+})
 
 describe('buildPlan: the six confirmed examples', () => {
   it('a c b d e → five bare rows in that order', () => {
@@ -253,5 +306,29 @@ describe('buildPlan: orphans and warnings', () => {
     expect(group?.label).toBe('More')
     expect(group?.labelExplicit).toBe(true)
     expect(group?.icon).toEqual({ kind: 'builtin', name: 'star' })
+  })
+})
+
+/**
+ * The gate the controller reads before listing the shell's More row: a row the
+ * profile already configures has to survive a build that paints nothing, or its
+ * stored position and Hide switch would be pruned as orphans (README §2.12).
+ */
+describe('profileMentionsShellMore', () => {
+  it('is false for a profile that never mentioned the row', () => {
+    expect(profileMentionsShellMore(emptyProfileConfig())).toBe(false)
+    expect(profileMentionsShellMore(profile({ sequence: [{ type: 'entry', id: 'a' }] }))).toBe(false)
+  })
+
+  it('is true once the row holds a sequence slot or an override', () => {
+    expect(profileMentionsShellMore(profile({ sequence: [{ type: 'entry', id: SHELL_MORE_ID }] }))).toBe(true)
+    expect(profileMentionsShellMore(profile({ entries: { [SHELL_MORE_ID]: { hidden: true } } }))).toBe(true)
+  })
+
+  it('ignores the row as a group member, which no edit can produce', () => {
+    // `buildPlan` drops such a member, so keeping the row alive on a membership
+    // that renders nothing would be a phantom.
+    const grouped = profile({ sequence: [{ type: 'group', id: 'group:g1', members: [SHELL_MORE_ID] }] })
+    expect(profileMentionsShellMore(grouped)).toBe(false)
   })
 })

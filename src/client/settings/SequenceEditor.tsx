@@ -18,7 +18,7 @@
  * invisible — the first drag or grouping materializes the order on its way in.
  */
 import { useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { mintGroupId, type ProfileConfig } from '../../shared/config.ts'
+import { mintGroupId, isShellPanelId, SHELL_MORE_ICON, type ProfileConfig } from '../../shared/config.ts'
 import {
   addToGroup,
   createGroup,
@@ -55,6 +55,13 @@ export interface SequenceEditorProps {
   apply: (edit: (profile: ProfileConfig) => ProfileConfig) => void
   /** Apply a structural edit: the live rail order is materialized first. */
   applyStructural: (edit: (profile: ProfileConfig) => ProfileConfig) => void
+  /**
+   * True while the shell paints no More row on this build, which can only be
+   * the case for a row the profile already configures (an unconfigured one is
+   * not listed at all). The row still edits normally; it just says why nothing
+   * moves on the rail (README §2.12).
+   */
+  shellMoreUnavailable?: boolean
 }
 
 const DND_MIME = 'application/x-dsh-panellist'
@@ -93,7 +100,7 @@ function beforeIndex(from: number, target: number): number {
 }
 
 export function SequenceEditor(props: SequenceEditorProps): ReactNode {
-  const { plan, registered, t, glyph, nativeGlyph, selected, onSelect, apply, applyStructural } = props
+  const { plan, registered, t, glyph, nativeGlyph, selected, onSelect, apply, applyStructural, shellMoreUnavailable } = props
   const dragRef = useRef<DragPayload | null>(null)
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   /**
@@ -151,6 +158,9 @@ export function SequenceEditor(props: SequenceEditorProps): ReactNode {
     const row = rows[index]
     const next = rows[index + 1]
     if (row === undefined || next === undefined || next.kind !== 'panel') return
+    // The shell's More row has no page, so it can neither start a group nor be
+    // folded into one (README §2.12).
+    if (isShellPanelId(row.id) || isShellPanelId(next.id)) return
     const taken = [...rows.map(candidate => candidate.id), ...registered.map(panel => panel.id), ...plan.groups.keys()]
     const groupId = mintGroupId(taken)
     // No explicit label: README §2.6 makes the trigger's default identity the
@@ -182,6 +192,9 @@ export function SequenceEditor(props: SequenceEditorProps): ReactNode {
     if (payload === null || target === undefined || payload.id === target.id) return
     if (target.kind === 'group' && payload.kind === 'panel') {
       if (payload.fromGroupId === target.id) return
+      // A shell row cannot be shown inside a group, so dropping it there is not
+      // a smaller edit than dropping it elsewhere — it writes nothing.
+      if (isShellPanelId(payload.id)) return
       applyStructural(profile => addToGroup(profile, target.id, payload.id))
       return
     }
@@ -234,23 +247,32 @@ export function SequenceEditor(props: SequenceEditorProps): ReactNode {
     const row = rows[index]
     if (row === undefined) return null
     const isGroup = row.kind === 'group'
+    // The shell's own "More" row is registered only so it can be listed and
+    // moved here: it has no panel page, no override target and no group
+    // membership, and its name and icon belong to the shell (README §2.12).
+    const isShell = !isGroup && isShellPanelId(row.id)
     const group = isGroup ? plan.groups.get(row.id) : undefined
     const panel = isGroup ? undefined : plan.panels.get(row.id)
     const hidden = isGroup ? group?.hidden === true : panel?.hidden === true
     const missing = plan.orphans.includes(row.id) || plan.missingMembers.includes(row.id)
-    const icon = isGroup ? group?.icon ?? null : panel?.icon ?? null
+    const icon = isShell ? SHELL_MORE_ICON : isGroup ? group?.icon ?? null : panel?.icon ?? null
     // A group borrows the first live member's glyph when it has no icon of its
     // own, exactly as the rail trigger does.
-    const nativePanelId = isGroup ? group?.iconFallbackPanelId ?? null : row.id
+    const nativePanelId = isGroup ? group?.iconFallbackPanelId ?? null : isShell ? null : row.id
     const isSelected = selected !== null && selected.kind === row.kind && selected.id === row.id
     const next = rows[index + 1]
-    const canGroupWithNext = !isGroup && next !== undefined && next.kind === 'panel'
+    const canGroupWithNext = !isGroup && !isShell && next !== undefined && next.kind === 'panel'
+      && !isShellPanelId(next.id)
     const members = group?.members ?? []
     const memberIds = members.map(member => member.id)
 
     const badges: ReactNode[] = []
     if (hidden) badges.push(badge('hidden', t('settings.appearance.hidden')))
     if (isGroup) badges.push(badge('group', t('settings.sequence.members', { count: members.length })))
+    if (isShell) badges.push(badge('shell', t('settings.sequence.shell')))
+    if (isShell && shellMoreUnavailable === true) {
+      badges.push(badge('shell-unavailable', t('settings.sequence.shellUnavailable')))
+    }
     if (missing) badges.push(badge('missing', t('rail.group.missing')))
 
     return (
@@ -259,6 +281,7 @@ export function SequenceEditor(props: SequenceEditorProps): ReactNode {
         className="dsh-panellist-settings-row"
         data-row-id={row.id}
         data-row-kind={row.kind}
+        data-row-shell={isShell ? 'true' : undefined}
         data-selected={isSelected ? 'true' : 'false'}
         data-dragging={draggingKey === row.railId ? 'true' : 'false'}
         draggable

@@ -36,6 +36,8 @@ export const en = {
   'settings.sequence.members': '{count} panels',
   'settings.sequence.show': 'Show',
   'settings.sequence.hide': 'Hide',
+  'settings.sequence.shell': 'Shell row',
+  'settings.sequence.shellUnavailable': 'Not painted here',
 
   'settings.group.rename': 'Group name',
   'settings.group.icon': 'Group icon',
@@ -59,6 +61,7 @@ export const en = {
   'settings.appearance.groupedHint': 'This panel is shown inside a group, represented by the group trigger. Take it out of the group to give it its own row.',
   'settings.appearance.hidden': 'Hidden',
   'settings.appearance.hiddenHint': 'A hidden panel does not appear on the rail, but stays selectable and keeps working. If it is the active panel, its row is shown anyway.',
+  'settings.appearance.shellHint': 'DSH renders this row itself — it is the anchor of the panel menu. Only its position and visibility are managed here; its name, icon and grouping belong to the shell.',
 
   'settings.io.title': 'Configuration',
   'settings.io.import': 'Import JSON',
@@ -92,6 +95,8 @@ export const en = {
   'probe.active.impact': 'A hidden panel that is active no longer shows its row.',
   'probe.settingsNav': 'Settings navigation row is locatable',
   'probe.settingsNav.impact': 'The settings tab keeps the default gear icon.',
+  'probe.shellMore': 'The shell’s “More” row is locatable',
+  'probe.shellMore.impact': 'The “More” row keeps its native position and cannot be moved or hidden.',
   'probe.ok': 'ok',
   'probe.failed': 'failed',
 
@@ -100,6 +105,7 @@ export const en = {
   'warning.group-id-collision': 'Group id “{groupId}” collides with a panel id and was ignored.',
   'warning.duplicate-in-sequence': '“{panelId}” appears more than once; the first placement wins.',
 
+  'rail.more': 'More',
   'rail.group.open': 'Open group {name}',
   'rail.group.menuTitle': 'Group: {name}',
   'rail.group.missing': 'missing',
@@ -138,6 +144,8 @@ export const zh: Record<I18nKey, string> = {
   'settings.sequence.members': '{count} 个面板',
   'settings.sequence.show': '显示',
   'settings.sequence.hide': '隐藏',
+  'settings.sequence.shell': '系统行',
+  'settings.sequence.shellUnavailable': '当前版本无此行',
 
   'settings.group.rename': '分组名称',
   'settings.group.icon': '分组图标',
@@ -161,6 +169,7 @@ export const zh: Record<I18nKey, string> = {
   'settings.appearance.groupedHint': '这个页签在分组里，由组头代表。把它移出分组，它才会有自己的一行。',
   'settings.appearance.hidden': '隐藏',
   'settings.appearance.hiddenHint': '隐藏的页签不出现在轨道上，但仍然可用、可被选中。它正处于激活态时，那一行会临时显示。',
+  'settings.appearance.shellHint': '这一行由 DSH 自己渲染——它是面板菜单的入口。这里只管理它的位置与显隐；名称、图标和分组由外壳决定。',
 
   'settings.io.title': '配置',
   'settings.io.import': '导入 JSON',
@@ -194,6 +203,8 @@ export const zh: Record<I18nKey, string> = {
   'probe.active.impact': '隐藏中的激活页签不再临时显示。',
   'probe.settingsNav': '设置导航行可定位',
   'probe.settingsNav.impact': '设置页签保留原生齿轮图标。',
+  'probe.shellMore': '「更多」行可定位',
+  'probe.shellMore.impact': '「更多」行保持原生位置，无法移动或隐藏。',
   'probe.ok': '通过',
   'probe.failed': '失败',
 
@@ -202,6 +213,7 @@ export const zh: Record<I18nKey, string> = {
   'warning.group-id-collision': '分组 id「{groupId}」与某个面板 id 冲突，已忽略。',
   'warning.duplicate-in-sequence': '「{panelId}」出现了多次，以第一次为准。',
 
+  'rail.more': '更多',
   'rail.group.open': '展开分组 {name}',
   'rail.group.menuTitle': '分组：{name}',
   'rail.group.missing': '已缺失',

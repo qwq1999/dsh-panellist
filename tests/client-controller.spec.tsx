@@ -7,7 +7,7 @@
  * full restoration on unload.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUILTIN_ICON_NAMES, emptyProfileConfig, type PanellistConfig, type ProfileConfig } from '../src/shared/config.ts'
+import { BUILTIN_ICON_NAMES, emptyProfileConfig, SHELL_MORE_ID, type PanellistConfig, type ProfileConfig } from '../src/shared/config.ts'
 import { createController, type PanellistController } from '../src/client/controller.ts'
 import { createTranslator } from '../src/client/i18n/index.ts'
 import { BuiltinGlyph, Glyph, glyphDataUri, sanitizeSvg } from '../src/client/icons/index.tsx'
@@ -165,6 +165,9 @@ function entry(ledger: FakeLedger, id: string): { component: unknown; options: {
 const controllers: Harness[] = []
 afterEach(() => {
   for (const item of controllers.splice(0)) item.dispose()
+  // A test may have put a rail in the document for probe 5 to measure; leaving
+  // it behind would answer that probe for every following test.
+  for (const nav of document.querySelectorAll('nav[class*="_panelList"]')) nav.remove()
   disableHasSelectorSupport()
 })
 
@@ -185,7 +188,7 @@ describe('controller: wiring', () => {
     h.controller.refresh()
     await h.settle()
 
-    expect(h.controller.plan().rows.map(row => row.id)).toEqual(['skills', 'plugins', 'schedules'])
+    expect(h.controller.plan().rows.map(row => row.id)).toEqual(['skills', 'plugins', 'schedules', SHELL_MORE_ID])
     expect(entry(h.ledger, 'skills').options.order).toBe(10)
     expect(entry(h.ledger, 'plugins').options.order).toBe(20)
     expect(entry(h.ledger, 'schedules').options.order).toBe(30)
@@ -232,7 +235,7 @@ describe('controller: wiring', () => {
     await h.settle()
     // Configured first, then the unconfigured block in the contributors' own
     // order (plugins 0, memory 5, schedules 10) — README §2.8.
-    expect(h.controller.plan().rows.map(row => row.id)).toEqual(['skills', 'plugins', 'memory', 'schedules'])
+    expect(h.controller.plan().rows.map(row => row.id)).toEqual(['skills', 'plugins', 'memory', 'schedules', SHELL_MORE_ID])
     expect(entry(h.ledger, 'memory').options.order).toBe(30)
   })
 
@@ -290,6 +293,154 @@ describe('controller: degradation', () => {
     const panel = h.controller.plan().panels.get('plugins')
     expect(panel?.hidden).toBe(false)
     expect(panel?.suppressed).toBe(true)
+  })
+})
+
+describe('controller: the shell’s More row', () => {
+  const css = (): string => document.getElementById('dsh-panellist-styles')?.textContent ?? ''
+  const MORE = 'nav[class*="_panelList"] > span[class*="_moreAnchor"]'
+
+  /**
+   * Put a rail in the document, so probe 5 has something real to measure.
+   *
+   * `painted` decides whether the shell's anchor is there at all: a build that
+   * renders no More row puts nothing but panel rows under the nav.
+   */
+  function mountRail(painted: boolean): void {
+    const nav = document.createElement('nav')
+    nav.className = 'Sidebar_panelList__x'
+    for (const id of ['plugins', 'schedules', 'skills']) {
+      const button = document.createElement('button')
+      button.className = 'Sidebar_panelRow__x'
+      button.dataset['panel'] = id
+      nav.append(button)
+    }
+    if (painted) {
+      const anchor = document.createElement('span')
+      anchor.className = 'Sidebar_moreAnchor__x'
+      anchor.append(document.createElement('button'))
+      nav.append(anchor)
+    }
+    document.body.append(nav)
+  }
+
+  function unmountRail(): void {
+    for (const nav of document.querySelectorAll('nav[class*="_panelList"]')) nav.remove()
+  }
+
+  const shellMoreState = (h: Harness): string | undefined =>
+    h.controller.selfCheck.getState().results.find(result => result.id === 'shellMore')?.state
+
+  it('is listed last, without a ledger entry of its own', async () => {
+    const h = build({ profile: emptyProfileConfig() })
+    h.controller.refresh()
+    await h.settle()
+    expect(h.controller.plan().rows.at(-1)?.id).toBe(SHELL_MORE_ID)
+    // Nothing to write: the shell paints that row itself, so it has no `order`
+    // field or glyph component of ours (README §2.12).
+    expect(h.ledger.entries(RAIL).some(item => item.options.id === SHELL_MORE_ID)).toBe(false)
+    // ...and it is not one of the contributors' registrations either.
+    expect(h.controller.registered().map(panel => panel.id)).not.toContain(SHELL_MORE_ID)
+  })
+
+  it('moves the row with flex order once the sequence puts rows after it', async () => {
+    const h = build({
+      profile: {
+        sequence: [
+          { type: 'entry', id: 'plugins' },
+          { type: 'entry', id: SHELL_MORE_ID },
+          { type: 'entry', id: 'skills' },
+        ],
+        entries: {},
+      },
+    })
+    h.controller.refresh()
+    await h.settle()
+    const text = css()
+    expect(text).toContain(`${MORE} {\n  order: 1;`)
+    // One managed row precedes it (`plugins`), so the rows from DOM position 2
+    // on — `skills` and the unplaced `schedules` — must follow it.
+    expect(text).toContain('nav[class*="_panelList"] > button[class*="_panelRow"]:nth-child(n + 2) {\n  order: 2;')
+  })
+
+  it('writes no position rules while the row is already last', async () => {
+    const h = build({ profile: emptyProfileConfig() })
+    h.controller.refresh()
+    await h.settle()
+    expect(css()).not.toContain('_moreAnchor')
+  })
+
+  it('hides the row itself, and keeps hiding it when the active prop is unavailable', async () => {
+    const h = build({
+      profile: { sequence: [], entries: { [SHELL_MORE_ID]: { hidden: true } } },
+    })
+    h.controller.refresh()
+    await h.settle()
+    expect(css()).toContain(`${MORE} {\n  display: none;`)
+
+    enableHasSelectorSupport()
+    await h.controller.selfCheck.rerun()
+    expect(h.controller.selfCheck.getState().activeRuleDisabled).toBe(true)
+    h.controller.refresh()
+    await h.settle()
+    // The "hidden unless active" rewrite must skip this row: nothing renders its
+    // suppressed marker, so degrading it would silently unhide it.
+    expect(h.controller.plan().panels.get(SHELL_MORE_ID)?.hidden).toBe(true)
+    expect(h.controller.plan().panels.get(SHELL_MORE_ID)?.suppressed).toBe(false)
+    expect(css()).toContain('display: none')
+  })
+
+  it('is listed while the shell really paints the row', async () => {
+    mountRail(true)
+    const h = build({ profile: emptyProfileConfig() })
+    h.controller.refresh()
+    await h.controller.selfCheck.rerun()
+    await h.settle()
+    expect(shellMoreState(h)).toBe('matched')
+    expect(h.controller.plan().rows.at(-1)?.id).toBe(SHELL_MORE_ID)
+    unmountRail()
+  })
+
+  it('drops out of the list when this build paints no such row', async () => {
+    mountRail(false)
+    const h = build({ profile: emptyProfileConfig() })
+    h.controller.refresh()
+    await h.controller.selfCheck.rerun()
+    await h.settle()
+    // Capability, not a version: the probe found a rail with nothing but panel
+    // rows in it, so there is no row to move and nothing to hide.
+    expect(shellMoreState(h)).toBe('no-row')
+    expect(h.controller.plan().rows.map(row => row.id)).toEqual(['plugins', 'schedules', 'skills'])
+    expect(css()).not.toContain('_moreAnchor')
+    unmountRail()
+  })
+
+  it('keeps a configured row listed even though this build paints nothing', async () => {
+    mountRail(false)
+    const h = build({
+      profile: { sequence: [{ type: 'entry', id: SHELL_MORE_ID }], entries: { [SHELL_MORE_ID]: { hidden: true } } },
+    })
+    h.controller.refresh()
+    await h.controller.selfCheck.rerun()
+    await h.settle()
+    expect(shellMoreState(h)).toBe('no-row')
+    // The stored position and Hide switch stay editable instead of being
+    // silently pruned, and the row still leads the list (README §2.12).
+    expect(h.controller.plan().rows[0]?.id).toBe(SHELL_MORE_ID)
+    expect(h.controller.plan().panels.get(SHELL_MORE_ID)?.hidden).toBe(true)
+    expect(css()).toContain(`${MORE} {\n  order: 1;`)
+    unmountRail()
+  })
+
+  it('stays listed while the rail cannot be measured at all', async () => {
+    // Nothing in the document to measure: a collapsed sidebar must not read as
+    // "this build has no More row".
+    const h = build({ profile: emptyProfileConfig() })
+    h.controller.refresh()
+    await h.controller.selfCheck.rerun()
+    await h.settle()
+    expect(shellMoreState(h)).toBe('not-mounted')
+    expect(h.controller.plan().rows.at(-1)?.id).toBe(SHELL_MORE_ID)
   })
 })
 

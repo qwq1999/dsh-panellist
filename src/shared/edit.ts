@@ -18,6 +18,7 @@ import {
   cloneProfileConfig,
   isEntryItem,
   isGroupItem,
+  isShellPanelId,
   type EntryOverride,
   type GroupItem,
   type IconRef,
@@ -199,7 +200,11 @@ export function createGroup(
   panelIds: readonly string[],
   options: { label?: string; icon?: IconRef } = {},
 ): ProfileConfig {
-  if (panelIds.length === 0) return base(profile)
+  // The shell's More row is not a registration and has no page of its own, so
+  // it can never become a group member: drop it and let the call no-op when
+  // nothing else was selected (README §2.12).
+  const memberIds = panelIds.filter(panelId => !isShellPanelId(panelId))
+  if (memberIds.length === 0) return base(profile)
   const next = base(profile)
   /**
    * The insertion point is remembered as the **identity of the row just above
@@ -213,12 +218,12 @@ export function createGroup(
    * which an id-only scan would miss.
    */
   const topmost = next.sequence.findIndex(item => (isEntryItem(item)
-    ? panelIds.includes(item.id)
-    : item.members.some(member => panelIds.includes(member))))
+    ? memberIds.includes(item.id)
+    : item.members.some(member => memberIds.includes(member))))
   const anchor = topmost > 0 ? next.sequence[topmost - 1]?.id ?? null : null
   let items = sequenceOf(next)
-  for (const panelId of panelIds) items = withoutPanel(items, panelId)
-  const group: GroupItem = { type: 'group', id: groupId, members: [...panelIds] }
+  for (const panelId of memberIds) items = withoutPanel(items, panelId)
+  const group: GroupItem = { type: 'group', id: groupId, members: [...memberIds] }
   if (options.label !== undefined && options.label.trim().length > 0) group.label = options.label.trim()
   if (options.icon !== undefined && options.icon.kind !== 'original') group.icon = { ...options.icon }
   let insertAt = 0
@@ -254,6 +259,8 @@ export function addToGroup(
   index?: number,
 ): ProfileConfig {
   const next = base(profile)
+  // See {@link createGroup}: the shell's More row cannot be a group member.
+  if (isShellPanelId(panelId)) return next
   let items = withoutPanel(sequenceOf(next), panelId)
   const target = items.find(item => isGroupItem(item) && item.id === groupId)
   if (target === undefined || !isGroupItem(target)) return next

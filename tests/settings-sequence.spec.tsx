@@ -9,7 +9,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest'
 import { createHarness } from './helpers/settings-harness.tsx'
 import { Section } from '../src/client/settings/Section.tsx'
-import { emptyProfileConfig, type ProfileConfig } from '../src/shared/config.ts'
+import { emptyProfileConfig, SHELL_MORE_ID, SHELL_MORE_ORDER, type ProfileConfig } from '../src/shared/config.ts'
+import type { RegisteredPanel } from '../src/shared/model.ts'
 import { materializeSequence, moveRow, setGroupHidden, setPanelHidden, type LiveRow } from '../src/shared/edit.ts'
 
 function profileWith(ids: readonly string[]): ProfileConfig {
@@ -279,5 +280,94 @@ describe('SequenceEditor', () => {
     const harness = createHarness({ profile: emptyProfileConfig(), registered: [] })
     render(<Section deps={harness.deps} />)
     expect(screen.getByText('No panel is registered on this profile yet.')).toBeTruthy()
+  })
+})
+
+describe('SequenceEditor: the shell’s More row', () => {
+  /** The contributors' list, plus the synthetic registration the controller adds. */
+  const REGISTERED: RegisteredPanel[] = [
+    { id: 'plugins', label: 'Plugins', order: 10 },
+    { id: 'schedules', label: 'Scheduled tasks', order: 20 },
+    { id: 'skills', label: 'Skills', order: 30 },
+    { id: SHELL_MORE_ID, label: 'More', order: SHELL_MORE_ORDER },
+  ]
+
+  function renderShellPage(profile: ProfileConfig, painted = true): ReturnType<typeof createHarness> {
+    const harness = createHarness({
+      profile,
+      registered: REGISTERED,
+      // A build that paints no More row: probe 5 answers `no-row`, and the page
+      // has to flag the row rather than pretend an edit will move something.
+      selfCheck: painted
+        ? undefined
+        : {
+            results: [
+              { id: 'registry', ok: true },
+              { id: 'rail', ok: true },
+              { id: 'active', ok: true },
+              { id: 'settingsNav', ok: true },
+              { id: 'shellMore', ok: true, state: 'no-row' },
+            ],
+          },
+    })
+    render(<Section deps={harness.deps} />)
+    return harness
+  }
+
+  function button(id: string, action: string): HTMLButtonElement {
+    const element = rowOf(id).querySelector(`[data-action="${action}"]`)
+    if (element === null) throw new Error(`row "${id}" has no ${action} action`)
+    return element as HTMLButtonElement
+  }
+
+  it('lists the row last, flagged as a shell row', () => {
+    renderShellPage(emptyProfileConfig())
+    expect(document.querySelectorAll('[data-row-id]')).toHaveLength(4)
+    const row = rowOf(SHELL_MORE_ID)
+    expect(row.getAttribute('data-row-shell')).toBe('true')
+    expect(row.querySelector('[data-badge="shell"]')?.textContent).toBe('Shell row')
+    expect(row.querySelector('[data-glyph]')).not.toBeNull()
+    expect(within(row).getByText('More')).toBeTruthy()
+    // The other rows are ordinary panels.
+    expect(rowOf('plugins').getAttribute('data-row-shell')).toBeNull()
+  })
+
+  it('cannot be grouped, in either direction', () => {
+    renderShellPage(profileWith(['plugins', SHELL_MORE_ID, 'skills']))
+    expect(button(SHELL_MORE_ID, 'groupWithNext').disabled).toBe(true)
+    // The row above must not fold it in either.
+    expect(button('plugins', 'groupWithNext').disabled).toBe(true)
+    // Rows that do not touch it keep the action.
+    expect(button('skills', 'groupWithNext').disabled).toBe(false)
+  })
+
+  it('hides through the ordinary panel override', () => {
+    const initial = emptyProfileConfig()
+    const harness = renderShellPage(initial)
+    fireEvent.click(within(rowOf(SHELL_MORE_ID)).getByRole('button', { name: 'Hide' }))
+    expect(harness.updates[0]).toEqual(setPanelHidden(initial, SHELL_MORE_ID, true))
+  })
+
+  it('moves like any other row', () => {
+    const initial = profileWith(['plugins', SHELL_MORE_ID])
+    const harness = renderShellPage(initial)
+    fireEvent.click(within(rowOf(SHELL_MORE_ID)).getByRole('button', { name: 'Move up' }))
+    const rows = panelRows(['plugins', SHELL_MORE_ID, 'schedules', 'skills'])
+    expect(harness.updates[0]).toEqual(moveRow(materializeSequence(initial, rows), SHELL_MORE_ID, -1))
+  })
+
+  it('flags the row when this build paints no More row at all', () => {
+    renderShellPage(emptyProfileConfig(), false)
+    const row = rowOf(SHELL_MORE_ID)
+    expect(row.querySelector('[data-badge="shell-unavailable"]')?.textContent).toBe('Not painted here')
+    // Still editable: the profile keeps its position and Hide switch for the
+    // build that paints the row again.
+    expect(row.querySelector('[data-badge="shell"]')?.textContent).toBe('Shell row')
+    expect(button(SHELL_MORE_ID, 'toggleHidden').disabled).toBe(false)
+  })
+
+  it('says nothing about availability while the row is paintable', () => {
+    renderShellPage(emptyProfileConfig())
+    expect(rowOf(SHELL_MORE_ID).querySelector('[data-badge="shell-unavailable"]')).toBeNull()
   })
 })

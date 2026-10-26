@@ -315,7 +315,7 @@ describe('self-check aggregation', () => {
     const unsubscribe = check.subscribe(() => { notifications += 1 })
     await check.rerun()
     expect(notifications).toBe(1)
-    expect(check.getState().results).toHaveLength(4)
+    expect(check.getState().results).toHaveLength(5)
     expect(check.getState().version.length >= 0).toBe(true)
     // A second run while the first is in flight is the same promise.
     const first = check.rerun()
@@ -323,5 +323,89 @@ describe('self-check aggregation', () => {
     expect(first).toBe(second)
     await first
     unsubscribe()
+  })
+})
+
+describe('probe: the shell’s More row', () => {
+  /** The rail as the shell renders it: buttons, plus the non-button More anchor. */
+  function mountRail(option: 'more' | 'none' | 'stray'): HTMLElement {
+    const nav = document.createElement('nav')
+    nav.className = 'Sidebar_panelList__x1'
+    for (const id of ['plugins', 'schedules']) {
+      const row = document.createElement('button')
+      row.className = 'Sidebar_panelRow__x2'
+      row.textContent = id
+      nav.appendChild(row)
+    }
+    if (option === 'more') {
+      const anchor = document.createElement('span')
+      anchor.className = 'Sidebar_moreAnchor__x3'
+      const row = document.createElement('button')
+      row.className = 'Sidebar_panelRow__x2'
+      row.textContent = '更多'
+      anchor.appendChild(row)
+      nav.appendChild(anchor)
+    } else if (option === 'stray') {
+      // Same shape, but the class hash moved: the selector no longer matches.
+      const anchor = document.createElement('span')
+      anchor.className = 'Sidebar_menuWrap__x9'
+      nav.appendChild(anchor)
+    }
+    document.body.appendChild(nav)
+    return nav
+  }
+
+  async function probe(): Promise<{ ok: boolean; detail?: string; state?: string } | undefined> {
+    const ledger = new FakeLedger()
+    ledger.declare(RAIL)
+    const check = createSelfCheck(contextWith(ledger), { sectionLabel: () => 'Panel list', entryCount: () => 2 })
+    await check.rerun()
+    return check.getState().results.find(entry => entry.id === 'shellMore')
+  }
+
+  it('passes when the shell renders its More anchor as the last, non-button child', async () => {
+    const nav = mountRail('more')
+    try {
+      const result = await probe()
+      expect(result?.ok).toBe(true)
+      expect(result?.state).toBe('matched')
+      expect(result?.detail).toContain('_moreAnchor')
+      // The anchor's own button is not counted as a managed row.
+      expect(nav.querySelectorAll('nav > button[class*="_panelRow"]').length).toBe(2)
+    } finally {
+      nav.remove()
+    }
+  })
+
+  it('passes when the rail is not mounted at all', async () => {
+    const result = await probe()
+    expect(result?.ok).toBe(true)
+    expect(result?.state).toBe('not-mounted')
+    expect(result?.detail).toContain('not mounted')
+  })
+
+  it('passes when the shell renders no More row, since then there is nothing to lose', async () => {
+    const nav = mountRail('none')
+    try {
+      const result = await probe()
+      expect(result?.ok).toBe(true)
+      // The one answer that removes the row from the settings list.
+      expect(result?.state).toBe('no-row')
+      expect(result?.detail).toContain('no More row')
+    } finally {
+      nav.remove()
+    }
+  })
+
+  it('fails, naming the stray child, when the anchor class hash moved', async () => {
+    const nav = mountRail('stray')
+    try {
+      const result = await probe()
+      expect(result?.ok).toBe(false)
+      expect(result?.state).toBe('missing')
+      expect(result?.detail).toContain('Sidebar_menuWrap__x9')
+    } finally {
+      nav.remove()
+    }
   })
 })

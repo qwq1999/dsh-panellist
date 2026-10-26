@@ -1,9 +1,9 @@
 /**
- * The four startup self-checks (README §5).
+ * The five startup self-checks (README §5).
  *
- * This plugin rests on four *internal* facts of the shell, so it measures each
- * one instead of assuming it, and degrades the affected feature — never
- * silently, never by refusing to load:
+ * This plugin rests on internal facts of the shell, so it measures each one
+ * instead of assuming it, and degrades the affected feature — never silently,
+ * never by refusing to load:
  *
  * | # | probe        | measures                                              | degradation              |
  * |---|--------------|-------------------------------------------------------|--------------------------|
@@ -11,13 +11,14 @@
  * | 2 | rail         | `:has()` works and one row exists per rail entry       | hiding off               |
  * | 3 | active       | the shell passes `active` to a rail glyph              | hidden-but-active off    |
  * | 4 | settingsNav  | the settings nav row is findable by our own label      | keep the native gear     |
+ * | 5 | shellMore    | the shell's own More row is addressable in the list    | it keeps its position    |
  */
 import type { ClientContext } from '../ctx.ts'
 import { createElement, type ReactNode } from 'react'
 import { RAIL_ID_PREFIX } from '../../shared/config.ts'
 import type { ProbeResult, SelfCheckController, SelfCheckState } from '../contracts.ts'
 import { RAIL_SLOT } from '../registry/rail.tsx'
-import { PANEL_ROW_SELECTOR } from './css.ts'
+import { MORE_ANCHOR_SELECTOR, PANEL_ROW_SELECTOR } from './css.ts'
 
 const PROBE_REGISTRY_ID = `${RAIL_ID_PREFIX}probe`
 const PROBE_ACTIVE_ID = `${RAIL_ID_PREFIX}probe-active`
@@ -38,6 +39,9 @@ const PROBE_DECLARATION_TIMEOUT_MS = 5000
  * (`rail/css.ts` owns the string).
  */
 const ROW_SELECTOR = PANEL_ROW_SELECTOR
+
+/** The shell's own More row, in the same one-place form as the hide rule. */
+const MORE_ROW_SELECTOR = MORE_ANCHOR_SELECTOR
 
 /** The settings navigation buttons the marker pass matches against. */
 const SETTINGS_NAV_SELECTOR = '[role="dialog"] nav button'
@@ -233,7 +237,60 @@ function probeSettingsNav(options: SelfCheckOptions): ProbeResult {
     : { id: 'settingsNav', ok: false, detail: `no settings nav row is labelled "${label}"` }
 }
 
-/** Derive the aggregate degradation state from the four results. */
+/**
+ * Probe 5: is the shell's own "More" row still addressable?
+ *
+ * That row is the shell's (`span[class*="_moreAnchor"]`, the panel menu's
+ * anchor), so the only thing this plugin can assume is its shape inside the
+ * panel list. Three honest outcomes:
+ *
+ * - the anchor matches — position and hiding work;
+ * - the panel list has NO non-row child — nothing registers
+ *   `sidebar.panellist.actions`, so the shell paints no More row at all. A
+ *   supported shell, and the settings row simply has nothing to move;
+ * - a non-row child exists but does not match — the class hash moved, and the
+ *   More row silently stopped being manageable.
+ *
+ * `state` carries that answer in a form the controller can branch on: the two
+ * "the row is not there" outcomes drop the row from the settings list unless the
+ * profile already configures it, while the two "cannot tell" outcomes keep it
+ * (README §2.12).
+ */
+function probeShellMore(): ProbeResult {
+  if (typeof document === 'undefined') {
+    return { id: 'shellMore', ok: false, detail: 'no document', state: 'not-mounted' }
+  }
+  const nav = document.querySelector('nav[class*="_panelList"]')
+  if (nav === null) {
+    return {
+      id: 'shellMore',
+      ok: true,
+      detail: 'the rail is not mounted right now (sidebar hidden)',
+      state: 'not-mounted',
+    }
+  }
+  if (document.querySelector(MORE_ROW_SELECTOR) !== null) {
+    return { id: 'shellMore', ok: true, detail: `matched ${MORE_ROW_SELECTOR}`, state: 'matched' }
+  }
+  const strays = [...nav.children].filter(child => !child.matches('button[class*="_panelRow"]'))
+  if (strays.length === 0) {
+    return {
+      id: 'shellMore',
+      ok: true,
+      detail: `the shell renders no More row (nothing registers ${RAIL_SLOT}.actions)`,
+      state: 'no-row',
+    }
+  }
+  const shapes = strays.map(child => child.tagName.toLowerCase() + (child.className ? `.${String(child.className)}` : '')).join(', ')
+  return {
+    id: 'shellMore',
+    ok: false,
+    detail: `no child matches ${MORE_ROW_SELECTOR}; found ${shapes}`,
+    state: 'missing',
+  }
+}
+
+/** Derive the aggregate degradation state from the probe results. */
 function stateOf(results: readonly ProbeResult[], version: string): SelfCheckState {
   const failed = (id: ProbeResult['id']): boolean => results.some(result => result.id === id && !result.ok)
   return {
@@ -332,13 +389,14 @@ export function createSelfCheck(ctx: ClientContext, options: SelfCheckOptions): 
           const active = registry.ok
             ? await probeActive(ctx)
             : { id: 'active' as const, ok: true, detail: 'skipped: probing needs registrations' }
-          publish([registry, rail, active, probeSettingsNav(options)])
+          publish([registry, rail, active, probeSettingsNav(options), probeShellMore()])
         } catch (error) {
           publish([
             { id: 'registry', ok: false, detail: reasonOf(error) },
             { id: 'rail', ok: true, detail: 'not measured' },
             { id: 'active', ok: true, detail: 'not measured' },
             { id: 'settingsNav', ok: true, detail: 'not measured' },
+            { id: 'shellMore', ok: true, detail: 'not measured' },
           ])
         } finally {
           running = null

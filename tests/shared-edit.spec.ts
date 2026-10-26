@@ -3,7 +3,7 @@
  * case checks: a panel id appears **at most once** anywhere in the sequence.
  */
 import { describe, expect, it } from 'vitest'
-import { emptyProfileConfig, type ProfileConfig, type SequenceItem } from '../src/shared/config.ts'
+import { emptyProfileConfig, SHELL_MORE_ID, type ProfileConfig, type SequenceItem } from '../src/shared/config.ts'
 import {
   addToGroup,
   cleanOrphans,
@@ -185,6 +185,35 @@ describe('groups', () => {
     const created = createGroup(solo, 'group:g2', ['a'])
     expect(ids(created)).toEqual(['group:g2', 'group:g1'])
     expect(panelIds(created)).toEqual(['a', 'b'])
+  })
+})
+
+describe('the shell’s More row', () => {
+  const base = profile([{ type: 'entry', id: 'a' }, { type: 'entry', id: 'b' }])
+
+  it('cannot become a group member', () => {
+    // The row anchors the shell's panel menu; folding it into a group would
+    // leave a group with nothing to open.
+    const only = createGroup(base, 'group:g1', [SHELL_MORE_ID])
+    expect(ids(only)).toEqual(['a', 'b'])
+    expect(panelIds(only)).toEqual(['a', 'b'])
+
+    const mixed = createGroup(base, 'group:g1', [SHELL_MORE_ID, 'a', 'b'])
+    expect(ids(mixed)).toEqual(['group:g1'])
+    expect(panelIds(mixed)).toEqual(['a', 'b'])
+  })
+
+  it('cannot be dropped into an existing group', () => {
+    const grouped = profile([{ type: 'group', id: 'group:g1', members: ['a'] }, { type: 'entry', id: SHELL_MORE_ID }])
+    const after = addToGroup(grouped, 'group:g1', SHELL_MORE_ID)
+    // Untouched: the row stays a top-level entry instead of joining the group.
+    expect(after.sequence).toEqual(grouped.sequence)
+  })
+
+  it('still moves like any other row', () => {
+    const middle = profile([{ type: 'entry', id: 'a' }, { type: 'entry', id: SHELL_MORE_ID }, { type: 'entry', id: 'b' }])
+    expect(ids(moveRow(middle, SHELL_MORE_ID, -1))).toEqual([SHELL_MORE_ID, 'a', 'b'])
+    expect(ids(moveRowTo(middle, SHELL_MORE_ID, 2))).toEqual(['a', 'b', SHELL_MORE_ID])
   })
 })
 

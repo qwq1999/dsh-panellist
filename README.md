@@ -43,6 +43,7 @@ So this plugin has to use two levers at the same time, and keep DOM intervention
 - **All** registrations in the Panellist are treated alike: kernel-shipped items (plugins, automation tasks, skill center, memory system, SSH, MCP connectors) and items registered by third-party plugins can all be managed.
 - This plugin's own settings tab is not in the Panellist, so it is not managed.
 - Real Panel entry ids are discovered at runtime and are not hard-coded; the ids in this document's examples are illustrative only.
+- The rail's own **More** row is listed as well, although the shell — not a Panellist contributor — renders it (§2.12).
 
 ### 2.2 Sequence model
 
@@ -134,6 +135,17 @@ The shell may apply a client bundle more than once on one page (it re-evaluates 
 
 ---
 
+### 2.12 The shell's own "More" row
+
+The rail's last row, **More**, is not a Panellist registration: DSH renders it itself, from the `sidebar.panellist.actions` slot, and portals the menu it opens to `document.body`. So it is not a `sidebar.panellist` entry — no `order`, no label thunk, no glyph component for this plugin to rewrite (§7.2). It is listed in the sequence all the same, because it is an ordinary flex child of the same `nav`:
+
+- **Position.** The row (`shell:more`) takes a place in the sequence like any other and can be dragged or moved up and down. The rewrite pass writes the rail in DOM order, so its index says exactly how many rows precede it; the injected rule gives the More anchor `order: 1` and every row from that position on `order: 2`, which parks it exactly there with flexbox. No other row selector is touched, and while the row is already last nothing is written at all.
+- **Hide.** Hiding it takes the entry point to the panel menu with it, so hide it only if you do not use that menu.
+
+By design it cannot be renamed, re-iconed or grouped: its name, glyph and behaviour belong to the shell, and it has no page to open, so it can neither start a group nor be folded into one — its appearance editor says exactly that instead of offering the controls. One caveat: what moves is its **painted** position; **keyboard order does not** follow, so Tab still reaches it last, where the DOM puts it. (Every other row is different: their order is written into the registration itself, so the shell renders them in the new order and their tab order follows.)
+
+**Older shells are handled by measurement, not by a version check.** Probe 5 (§5) reports what the rail actually contains, and only two of its answers mean "there is no row": a panel list holding nothing but rows, and a list whose non-row child no longer matches. In both cases the row is left out of the sequence, so an unsupported build shows no dead entry. If the profile already configures it — a stored position, or a saved Hide — the row stays listed and carries a `Not painted here` badge instead, because dropping it would hand that setting to orphan cleanup. A rail that is merely not mounted (collapsed sidebar) is *unknown*, not absent, and unknown keeps the row.
+
 ## 3. Settings tab
 
 Adds one item to the left side of the Settings dialog:
@@ -152,6 +164,7 @@ Page content:
 - **Move up / Move down** are the keyboard fallback.
 - Every row carries a **"Hide"/"Show"** button that toggles that row in place — Group rows included, and the **member rows inside a Group** too (a hidden member leaves the Group menu, §2.3).
 - Clicking a row's name opens that row's appearance editor (§3.2), including a Group's members, which have no row of their own.
+- The shell's own **More** row is in the list too, tagged `Shell row`; only its position and its visibility are editable there (§2.12).
 
 ### 3.2 Appearance override for an item
 
@@ -262,6 +275,7 @@ None of these is a public contract, so each one is measured at startup (§5) —
 | The shell renders a row's text as `resolveSlotLabel(options.label) ?? id`, so a label-less registration already shows its id | the sidebar's renderer |
 | The row glyph is rendered with `{size, active}`; `size` is 16 (18 when the rail is collapsed) | the sidebar's `renderSlot("sidebar.panellist", {size, active})` |
 | CSS-module class names are `_<buildHash>_<stableKey>`; an active row appends `_panelActive`, so `[class*="_panelRow"]` matches but `[class$="_panelRow"]` does not | the sidebar's stylesheet |
+| The "More" row is a `span.…_moreAnchor` inside the same `nav.…_panelList` and the only non-button child in it; the menu it opens is portalled to `document.body` | the sidebar's `PanelMoreMenu` + the primitives' `Menu` |
 | `ctx.layout.panelInfo` is a `HostObservable<{activePanelId}>`, and `ctx.layout.selectPanel(id)` throws for an id with no `main` entry | the layout service's public reader |
 | The `settings.section` contract has **no icon field**; the shell picks the nav glyph from a closed list by section id (`Icon*OutlineMedium` at size 16) | `dsh-client-ui-settings-general`'s `navIcon(id)` |
 
@@ -271,7 +285,7 @@ None of these is a public contract, so each one is measured at startup (§5) —
 
 **Version floor**: `engines.dsh: ">=0.2.0-rc.2 <0.3.0-0"` (matches the kernel version used for development; the type packages are available on npm at the same version, so contract drift is caught at compile time).
 
-This plugin depends on four **internal** facts about DSH (none of them a public contract), so it self-checks each one at startup:
+This plugin depends on five **internal** facts about DSH (none of them a public contract), so it self-checks each one at startup:
 
 | Internal fact relied on | Consequence when it breaks | How it is probed (`src/client/rail/probe.ts`) | Degradation |
 | --- | --- | --- | --- |
@@ -279,6 +293,7 @@ This plugin depends on four **internal** facts about DSH (none of them a public 
 | The DOM structure of a rail row can be located, and CSS supports the `:has()` selector | The "hidden" state stops working | `CSS.supports('selector(:has(*))')`, plus counting rows with **exactly the same** selector as the hiding rule and comparing the count against the number of rail registrations (when the rail is not mounted, this counts as a pass with the reason stated) | Disable hiding (keep the other rewriting), show a read-only notice |
 | The shell still passes "is active" to the icon component (a hidden active Panel entry needs it) | A hidden active Panel entry cannot show its row temporarily | Temporarily register a probe row and wait two frames to confirm that its icon component really is rendered and that the `active` it receives is a boolean | That rule fails: hiding becomes unconditional hiding |
 | The settings navigation button can be located by visible text | The settings tab icon cannot be replaced | When the dialog is open, match this plugin's own row by text; when it is not open, this counts as a pass with a note (marking is re-run by a `MutationObserver` on every open) | Keep the native gear icon |
+| The shell renders its own "More" row as the rail list's last non-button child, carrying a `_moreAnchor` class | The "More" row keeps its native position and cannot be hidden | Match `nav[class*="_panelList"] > span[class*="_moreAnchor"]`; an unmounted rail, or a rail with no More row at all (nothing registers into `sidebar.panellist.actions`), counts as a pass and says which case it saw; any other non-button child is reported with its class name. The two "no row" answers are also what drops the row from the sequence, unless the profile already configures it (§2.12) | Only that row loses its position and its Hide; on a build that paints no such row, an unconfigured row is not listed at all |
 
 - **The probes wait for the rail slot to exist before measuring.** `sidebar.panellist` is declared by the sidebar entry's children table and this plugin can mount before it; registering a probe row then is refused, and that one refusal is what read-only keys off. The run waits on the shell's own "run this when the seat exists" seam (`slots.inject`) first, bounded at 5 s, so a boot-order race can never park the plugin in read-only. A shell that never declares the slot is reported honestly after the wait.
 - If any self-check fails → **degrade to read-only**: no further rewriting is done, the top of the management panel gives a clear notice (which item failed, what it affects, and how to report it), and the "Re-run self-check" button is kept.
@@ -398,7 +413,7 @@ dsh-panellist/
 
 ### 7.3 The DOM footprint
 
-One stylesheet, injected once and adopted by a document id so a re-evaluated bundle cannot produce a second copy. Hiding is a single `:has()` rule over `nav[class*="_panelList"] > button[class*="_panelRow"]` — a row whose glyph rendered a marker span disappears. Because the marker is rendered by React, the rule is declarative: no observer, no re-parenting, no layout thrash. `hidden` = "hide unless this row is the active panel"; `suppressed` = "always hide, it is shown inside a Group instead".
+One stylesheet, injected once and adopted by a document id so a re-evaluated bundle cannot produce a second copy. Hiding is a single `:has()` rule over `nav[class*="_panelList"] > button[class*="_panelRow"]` — a row whose glyph rendered a marker span disappears. Because the marker is rendered by React, the rule is declarative: no observer, no re-parenting, no layout thrash. `hidden` = "hide unless this row is the active panel"; `suppressed` = "always hide, it is shown inside a Group instead". A second, equally declarative rule places the shell's own More row (§2.12): the anchor takes `order: 1` and the rows that must follow it `order: 2`, so the flex container paints it at the sequence position the user chose without moving a single node; the rule is only emitted while there is something to move.
 
 ### 7.4 Group rows and their menu
 
@@ -432,7 +447,7 @@ The `settings.section` contract has no icon field and the shell picks the nav gl
 4. ✅ **Groups** — Group trigger rows, the menu, drag-and-drop editing, the Group page;
 5. ✅ **Hardening** — the four self-checks and read-only degradation, SVG sanitization, import/export, orphan cleanup, bilingual copy;
 6. ✅ **On-device iteration** — the plugin has been running in a real desktop profile through several feedback rounds: the settings page lists the whole rail, hidden rows and Groups behave, the icon set was redrawn against the shell's own artworks, member hiding landed, and the self-check's boot-order race was fixed;
-7. ✅ **Release** — `pnpm check` is green (21 specs / 295 cases, §6); the code is on GitHub and tagged `v0.1.0`, published to npm ([`dsh-panellist`](https://www.npmjs.com/package/dsh-panellist)), and submitted to `awesome-dsh-plugin`.
+7. ✅ **Release** — `pnpm check` is green (21 specs / 325 cases, §6); the code is on GitHub and tagged `v0.1.0`, published to npm ([`dsh-panellist`](https://www.npmjs.com/package/dsh-panellist)), and submitted to `awesome-dsh-plugin`.
 
 ### Static checks that need no application start
 

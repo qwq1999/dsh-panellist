@@ -12,6 +12,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import {
   MAX_LABEL_LENGTH,
   MAX_SVG_LENGTH,
+  isShellPanelId,
   type BuiltinIconName,
   type IconRef,
   type ProfileConfig,
@@ -297,6 +298,17 @@ export function AppearanceEditor(props: AppearanceEditorProps): ReactNode {
   const panel = plan.panels.get(selection.id)
   if (panel === undefined) return null
   const panelId = panel.id
+  // The shell paints this row itself: no label thunk and no glyph component of
+  // ours ever reaches it, so every control below would be a switch that does
+  // nothing. Say so instead (README §2.12).
+  if (isShellPanelId(panelId)) {
+    return (
+      <section className="dsh-panellist-settings-block" data-editor="shell" data-editor-id={panelId}>
+        <h3 className="dsh-panellist-settings-blockTitle">{t('settings.appearance.title')}</h3>
+        <p className="dsh-panellist-settings-hint">{t('settings.appearance.shellHint')}</p>
+      </section>
+    )
+  }
   const override = profile.entries[panelId]
   const currentIcon: IconRef | null = override?.icon === undefined || override.icon.kind === 'original' ? null : override.icon
 

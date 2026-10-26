@@ -139,6 +139,34 @@ export function isOwnRailId(railId: string): boolean {
   return railId.startsWith(RAIL_ID_PREFIX)
 }
 
+/**
+ * The shell's own "More" row (the panel menu's anchor), named the way a panel
+ * would be.
+ *
+ * It is NOT a `sidebar.panellist` entry: the sidebar renders that row itself
+ * from the `sidebar.panellist.actions` slot, so there is no order field, no
+ * label thunk and no glyph component to write. Modelling it as a panel id lets
+ * the sequence, the plan and the settings page treat it like any other row,
+ * while `./edit.ts` keeps it out of groups and `client/rail/css.ts` moves the
+ * real DOM node with flex `order`.
+ */
+export const SHELL_MORE_ID = 'shell:more'
+
+/**
+ * The synthetic native order that parks {@link SHELL_MORE_ID} behind every
+ * unplaced panel: the shell paints that row after the panel list, so it must
+ * lose to any real panel's order in the plan's tail.
+ */
+export const SHELL_MORE_ORDER = Number.MAX_SAFE_INTEGER
+
+/** The glyph the shell paints in that row, borrowed so the list can show it. */
+export const SHELL_MORE_ICON: IconRef = { kind: 'builtin', name: 'more' }
+
+/** Whether a panel id names a row the shell renders itself, not a registration. */
+export function isShellPanelId(id: string): boolean {
+  return id === SHELL_MORE_ID
+}
+
 /** A fresh, valid group id that does not collide with `taken`. */
 export function mintGroupId(taken: Iterable<string>): string {
   const used = new Set(taken)
@@ -158,6 +186,20 @@ export function isGroupItem(item: SequenceItem): item is GroupItem {
 /** Whether a sequence item is a single panel. */
 export function isEntryItem(item: SequenceItem): item is EntryItem {
   return item.type === 'entry'
+}
+
+/**
+ * Whether a profile already stores something about the shell's own "More" row.
+ *
+ * The row is only listed while the shell really paints it — unless this returns
+ * true. Dropping an already-configured row would turn the stored position or
+ * Hide switch into an orphan, and `cleanOrphans` would then prune a setting the
+ * user made on purpose. Structural edits cannot put the row in a group, so a
+ * top-level entry and an override are the only two places to look (README §2.12).
+ */
+export function profileMentionsShellMore(profile: ProfileConfig): boolean {
+  if (profile.entries[SHELL_MORE_ID] !== undefined) return true
+  return profile.sequence.some(item => isEntryItem(item) && isShellPanelId(item.id))
 }
 
 /** An empty profile section. */

@@ -23,6 +23,7 @@ import {
   groupRailId,
   isEntryItem,
   isGroupItem,
+  isShellPanelId,
   type EntryOverride,
   type GroupItem,
   type IconRef,
@@ -223,6 +224,10 @@ export function buildPlan(registered: readonly RegisteredPanel[], profile: Profi
     const members: PlanMember[] = []
     const liveMembers: PlanMember[] = []
     for (const memberId of item.members) {
+      // The shell's More row has no page to select, so folding it into a group
+      // would render a trigger that cannot go anywhere. A config that names it
+      // as a member simply keeps the row where it is (README §2.12).
+      if (isShellPanelId(memberId)) continue
       const panel = native.get(memberId)
       if (panel === undefined) {
         const entry: PlanMember = {
@@ -305,13 +310,17 @@ export function buildPlan(registered: readonly RegisteredPanel[], profile: Profi
   for (const panel of native.values()) {
     const placement = assigned.get(panel.id)
     const override = profile.entries[panel.id]
+    // The shell paints its More row itself, so no label thunk or glyph
+    // component of ours ever reaches it: an override for that id would be a
+    // phantom the rail never shows. Report what is actually on screen instead.
+    const shell = isShellPanelId(panel.id)
     panels.set(panel.id, {
       id: panel.id,
       order: reordering && placement !== undefined && placement.order !== null
         ? placement.order * ORDER_STEP
         : null,
-      label: effectiveLabel(panel.label, override) || panel.id,
-      icon: effectiveIcon(override),
+      label: shell ? panel.label : effectiveLabel(panel.label, override) || panel.id,
+      icon: shell ? null : effectiveIcon(override),
       hidden: override?.hidden === true,
       suppressed: placement?.groupId != null,
     })

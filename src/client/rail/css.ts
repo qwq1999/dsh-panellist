@@ -45,6 +45,61 @@ ${PANEL_ROW_SELECTOR}:has([data-dsh-panellist-suppressed]) {
 }
 `
 
+/**
+ * The shell's own "More" row.
+ *
+ * It is not a `sidebar.panellist` entry — the sidebar renders it next to the
+ * rows itself (`span[class*="_moreAnchor"]` wrapping a normal-looking
+ * `button[class*="_panelRow"]`, the anchor of the panel menu) — so the registry
+ * rewrite cannot reach it: there is no order field to write and no glyph
+ * component to swap. What it does have is a place in the panel list's flex
+ * column, which is what the two rules below exploit.
+ *
+ * Deliberately NOT `button[aria-haspopup="menu"]`: this plugin's own group rows
+ * set that attribute too (`groups/Row.tsx`), and the sidebar's class hash is
+ * already the contract every other selector here uses.
+ */
+export const MORE_ANCHOR_SELECTOR = 'nav[class*="_panelList"] > span[class*="_moreAnchor"]'
+
+/** Where the More row sits in the managed sequence, as the plan sees it. */
+export interface ShellMorePlacement {
+  /** How many managed rows precede the More row in the sequence. */
+  before: number
+  /** How many managed rows there are in total. */
+  total: number
+  /** `false` = the row is hidden; the position rules are inert then. */
+  hidden: boolean
+}
+
+/**
+ * Position and visibility for {@link MORE_ANCHOR_SELECTOR}.
+ *
+ * Flex `order` is the only lever that moves a node we did not render. The
+ * three-value scheme keeps it to one extra rule: every managed row keeps the
+ * default `0`, the More anchor takes `1`, and the rows that must follow it take
+ * `2`. DOM order among the managed rows already equals the plan order (the
+ * registry rewrite puts it there), so "the last `total - before - 1` rows"
+ * is exactly a `:nth-child()` tail of the panel list — the anchor itself is the
+ * last child and sits outside that range.
+ *
+ * What this cannot do is tab order: the keyboard still walks the DOM, so a More
+ * row moved upwards is reached in its original place (README §2.12).
+ */
+export function shellMoreCss(placement: ShellMorePlacement | null): string {
+  if (placement === null) return ''
+  const rules: string[] = []
+  if (placement.hidden) {
+    rules.push(`${MORE_ANCHOR_SELECTOR} {\n  display: none;\n}`)
+  }
+  const following = placement.total - placement.before - 1
+  if (following > 0) {
+    rules.push(`${MORE_ANCHOR_SELECTOR} {\n  order: 1;\n}`)
+    rules.push(`nav[class*="_panelList"] > button[class*="_panelRow"]:nth-child(n + ${placement.before + 1}) {\n  order: 2;\n}`)
+  }
+  if (rules.length === 0) return ''
+  return `\n${rules.join('\n\n')}\n`
+}
+
 /** The settings navigation row's own glyph, painted as a currentColor mask. */
 export function settingsNavCss(dataUri: string): string {
   return `

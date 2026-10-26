@@ -103,12 +103,29 @@ export interface RailHost {
 
 /* ------------------------------------------------------------- self-check */
 
-/** One of the four startup probes (README §5). */
+/**
+ * What probe 5 measured about the shell's own "More" row (README §2.12).
+ *
+ * No version is compared anywhere: what matters is whether the row is really
+ * there, which depends on the shell build AND on whether anything registers a
+ * panel action. Only `no-row` and `missing` mean "not available"; the other two
+ * are "cannot tell right now" and must not be read as a missing feature.
+ */
+export type ShellMoreState = 'matched' | 'not-mounted' | 'no-row' | 'missing'
+
+/** One of the five startup probes (README §5). */
 export interface ProbeResult {
-  id: 'registry' | 'rail' | 'active' | 'settingsNav'
+  id: 'registry' | 'rail' | 'active' | 'settingsNav' | 'shellMore'
   ok: boolean
   /** Raw measurement detail, shown verbatim in the settings page. */
   detail?: string
+  /**
+   * Structured answer from probe 5. Absent for the other probes, and for any
+   * state that predates this field — so every reader treats a missing value as
+   * "available", which is the optimistic reading the controller wants before
+   * the first measurement lands.
+   */
+  state?: ShellMoreState
 }
 
 /** Aggregate self-check state. */

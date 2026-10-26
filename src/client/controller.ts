@@ -14,7 +14,7 @@
  * re-registration to become visible.
  */
 import type { ReactNode } from 'react'
-import type { BuiltinIconName } from '../shared/config.ts'
+import { isShellPanelId, profileMentionsShellMore, SHELL_MORE_ID, SHELL_MORE_ORDER, type BuiltinIconName } from '../shared/config.ts'
 import { buildPlan, type Plan, type PlanPanel, type RegisteredPanel } from '../shared/model.ts'
 import type { HealthReport } from '../shared/protocol.ts'
 import type { ClientContext } from './ctx.ts'
@@ -26,7 +26,7 @@ import { settingsNavDataUri } from './icons/builtin.tsx'
 import { createRailAdapter } from './registry/rail.tsx'
 import { createSettingsUnit } from './settings/index.tsx'
 import { createSelfCheck } from './rail/probe.ts'
-import { createSettingsNavMarker, HIDE_CSS, settingsNavCss } from './rail/css.ts'
+import { createSettingsNavMarker, HIDE_CSS, settingsNavCss, shellMoreCss } from './rail/css.ts'
 import type { StyleRegistry } from './styles.ts'
 
 /** What the wiring needs from the outside (all pure inputs). */
@@ -75,6 +75,13 @@ function degrade(plan: Plan, state: SelfCheckState): Plan {
   if (!state.activeRuleDisabled) return plan
   const panels = new Map<string, PlanPanel>()
   for (const [id, panel] of plan.panels) {
+    // The shell's More row has no "active" state of its own, so `hidden` already
+    // means exactly what it says for it. Rewriting it to `suppressed` would only
+    // make a hidden row reappear: nothing renders its marker (README §2.12).
+    if (isShellPanelId(id)) {
+      panels.set(id, panel)
+      continue
+    }
     panels.set(id, panel.hidden ? { ...panel, hidden: false, suppressed: true } : panel)
   }
   return { ...plan, panels }
@@ -92,10 +99,75 @@ export function createController(deps: ControllerDeps): PanellistController {
   let cascade = 0
 
   styles.register('rail', HIDE_CSS)
+  // Registered up front so the More row's rules never reorder the stylesheet
+  // chunks once the first plan exists; the content is filled in by
+  // `syncShellMore` and only when it changes.
+  styles.register('rail-more', '')
   styles.register('settings-nav', settingsNavCss(settingsNavDataUri()))
 
   // --- plan -----------------------------------------------------------------
   const rail = createRailAdapter(ctx, () => plan(), deps.glyph)
+
+  /**
+   * The shell's own "More" row, modelled as a registration.
+   *
+   * Every consumer of "the registered panels" — the sequence, the tail of
+   * unplaced rows, `cleanOrphans`, the settings list — then treats that row like
+   * any other, which is the whole point: one code path, no special cases in the
+   * units. The rail rewrite stays inert for this id because it iterates the
+   * slot LEDGER, and the ledger has no entry for a row the shell renders itself;
+   * position and visibility are handled by CSS in `rail/css.ts`.
+   *
+   * The synthetic order parks it behind every unplaced panel, matching where
+   * the shell paints it when nothing is configured.
+   */
+  const shellMorePanel = (): RegisteredPanel => ({
+    id: SHELL_MORE_ID,
+    label: translate.t('rail.more'),
+    order: SHELL_MORE_ORDER,
+  })
+
+  /**
+   * Whether the shell really paints its More row right now.
+   *
+   * No version is compared: probe 5 answers this from the DOM, which is also the
+   * only thing that knows whether anything registers a panel action on this
+   * build. Starts optimistic, because the first plan may be built before the
+   * probes have landed — a row that appears and then vanishes once would be
+   * worse than one that stays put.
+   */
+  let shellMoreListed = true
+  const syncShellMoreListing = (): void => {
+    const state = selfCheck.getState().results.find(result => result.id === 'shellMore')?.state
+    const shellPaintsRow = state !== 'no-row' && state !== 'missing'
+    // A configured row stays listed even when the shell paints nothing: the
+    // stored position and Hide switch must survive until it comes back.
+    shellMoreListed = shellPaintsRow || profileMentionsShellMore(store.getSnapshot().profile)
+  }
+  const registeredPanels = (): readonly RegisteredPanel[] =>
+    shellMoreListed ? [...rail.panels(), shellMorePanel()] : [...rail.panels()]
+
+  /**
+   * Push the More row's position/visibility rules.
+   *
+   * `styles.register` rewrites the whole `<style>` element, so the caller
+   * compares first: this runs on every recomputation and most of them leave the
+   * row exactly where it was.
+   */
+  let moreCss = ''
+  const syncShellMore = (current: Plan): void => {
+    const index = current.rows.findIndex(row => isShellPanelId(row.id))
+    const css = shellMoreCss(index < 0
+      ? null
+      : {
+          before: index,
+          total: current.rows.length,
+          hidden: current.panels.get(SHELL_MORE_ID)?.hidden === true,
+        })
+    if (css === moreCss) return
+    moreCss = css
+    styles.register('rail-more', css)
+  }
 
   const selfCheck = createSelfCheck(ctx, {
     sectionLabel: () => translate.t('settings.nav'),
@@ -109,7 +181,7 @@ export function createController(deps: ControllerDeps): PanellistController {
   })
 
   const plan = (): Plan => {
-    if (cachedPlan === null) cachedPlan = degrade(buildPlan(rail.panels(), store.getSnapshot().profile), selfCheck.getState())
+    if (cachedPlan === null) cachedPlan = degrade(buildPlan(registeredPanels(), store.getSnapshot().profile), selfCheck.getState())
     return cachedPlan
   }
 
@@ -128,7 +200,7 @@ export function createController(deps: ControllerDeps): PanellistController {
     ctx,
     store,
     plan,
-    registered: () => rail.panels(),
+    registered: () => registeredPanels(),
     snapshot: () => store.getSnapshot(),
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     selfCheck,
@@ -148,7 +220,9 @@ export function createController(deps: ControllerDeps): PanellistController {
     if (disposed || inRecompute) return
     inRecompute = true
     try {
-      cachedPlan = degrade(buildPlan(rail.panels(), store.getSnapshot().profile), selfCheck.getState())
+      syncShellMoreListing()
+      cachedPlan = degrade(buildPlan(registeredPanels(), store.getSnapshot().profile), selfCheck.getState())
+      syncShellMore(cachedPlan)
       if (!selfCheck.getState().readOnly) rail.applyOverrides()
       groupUnit.sync()
       for (const listener of listeners) listener()
@@ -197,6 +271,9 @@ export function createController(deps: ControllerDeps): PanellistController {
   return {
     plan,
     snapshot: () => store.getSnapshot(),
+    // Deliberately the real registrations: `registered()` answers "what did the
+    // contributors put on the rail", and the shell's More row is not one of them
+    // (README §2.12). Only the plan and the settings page know about it.
     registered: () => rail.panels(),
     health: () => store.getSnapshot().health,
     selfCheck,

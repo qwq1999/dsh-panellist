@@ -75,6 +75,12 @@ export function Section({ deps }: SectionProps): ReactNode {
   const registered = deps.registered()
   const health = deps.health()
 
+  // The shell's More row can be listed while this build does not paint it — the
+  // row is kept because the profile configures it (README §2.12). Saying so is
+  // better than a row that silently moves nothing.
+  const shellMoreState = selfCheck.results.find(result => result.id === 'shellMore')?.state
+  const shellMoreUnavailable = shellMoreState === 'no-row' || shellMoreState === 'missing'
+
   const apply = useCallback((edit: (profile: ProfileConfig) => ProfileConfig): void => {
     void deps.store.update(edit)
   }, [deps])
@@ -117,6 +123,7 @@ export function Section({ deps }: SectionProps): ReactNode {
         onSelect={setSelected}
         apply={apply}
         applyStructural={applyStructural}
+        shellMoreUnavailable={shellMoreUnavailable}
       />
 
       {selection === null

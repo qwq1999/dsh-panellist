@@ -2,11 +2,12 @@
  * Appearance editor behaviour (task-4, item 3): name, glyph (all three sources),
  * hidden, locked, and the group trigger + member list.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createHarness } from './helpers/settings-harness.tsx'
 import { Section } from '../src/client/settings/Section.tsx'
-import { MAX_SVG_LENGTH, type ProfileConfig } from '../src/shared/config.ts'
+import { MAX_SVG_LENGTH, SHELL_MORE_ID, SHELL_MORE_ORDER, type ProfileConfig } from '../src/shared/config.ts'
+import type { RegisteredPanel } from '../src/shared/model.ts'
 import { setGroupIcon, setGroupLabel, setPanelIcon, setPanelLabel } from '../src/shared/edit.ts'
 import { createTranslator } from '../src/client/i18n/index.ts'
 
@@ -231,5 +232,42 @@ describe('AppearanceEditor (group row)', () => {
     expect(document.querySelector('[data-editor="group"]')).toBeNull()
     // A group member is shown inside its group, and the editor says so.
     expect(editor?.textContent).toContain('shown inside a group')
+  })
+})
+
+describe('AppearanceEditor (the shell’s More row)', () => {
+  const REGISTERED: RegisteredPanel[] = [
+    { id: 'plugins', label: 'Plugins', order: 10 },
+    { id: 'schedules', label: 'Scheduled tasks', order: 20 },
+    { id: 'skills', label: 'Skills', order: 30 },
+    { id: SHELL_MORE_ID, label: 'More', order: SHELL_MORE_ORDER },
+  ]
+
+  function renderShellPage(profile: ProfileConfig): ReturnType<typeof createHarness> {
+    const harness = createHarness({ profile, registered: REGISTERED })
+    render(<Section deps={harness.deps} />)
+    return harness
+  }
+
+  it('explains the row instead of offering name and icon editors', () => {
+    renderShellPage(profileWith(['plugins']))
+    selectRow(SHELL_MORE_ID)
+
+    const editor = document.querySelector(`[data-editor="shell"][data-editor-id="${SHELL_MORE_ID}"]`)
+    expect(editor).not.toBeNull()
+    // Nothing here writes a name, a glyph or a membership: the shell owns them.
+    const block = within(editor as HTMLElement)
+    expect(block.queryByRole('textbox')).toBeNull()
+    expect(block.queryByRole('radio')).toBeNull()
+    expect(editor?.textContent).toContain('DSH renders this row itself')
+    expect(document.querySelector('[data-editor="panel"]')).toBeNull()
+  })
+
+  it('keeps the row selected while other rows keep their own editors', () => {
+    renderShellPage(profileWith(['plugins']))
+    selectRow(SHELL_MORE_ID)
+    selectRow('plugins')
+    expect(document.querySelector('[data-editor="shell"]')).toBeNull()
+    expect(document.querySelector('[data-editor="panel"][data-editor-id="plugins"]')).not.toBeNull()
   })
 })
