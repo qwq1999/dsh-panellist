@@ -44,7 +44,7 @@ tag 推上去后，[`.github/workflows/release.yml`](../.github/workflows/releas
 
 1. `pnpm install --frozen-lockfile`（release 构建禁用缓存，产物只来自该提交的 lockfile）
 2. 校验 tag 与 `package.json` 的 `version` 一致，不一致直接失败
-3. `pnpm check`（类型检查、295 条用例、声明文件、两个 bundle；`lib/` 不入库，这一步同时产出要发布的文件）
+3. `pnpm check`（类型检查、全量用例、声明文件、两个 bundle；`lib/` 不入库，这一步同时产出要发布的文件）
 4. `npm publish`（OIDC 换短期凭据；provenance 由 npm 自动附着，不用加 `--provenance`）
 
 盯 CI：
@@ -139,6 +139,7 @@ npm stage list             # 记下 stage id；status 从 validating 变 staged 
 | `0.0.0-stage` | npm 自动 | 用 staged publishing 新建包时 npm 放的公开占位版本 |
 | `0.1.0` | 手动 `npm stage publish` + 浏览器 2FA 批准 | OIDC 配置之前的一次性路径 |
 | `0.1.1` | CI / OIDC（tag `v0.1.1`） | 首次验证 trusted publisher，附带 SLSA provenance |
+| `0.2.0` | CI / OIDC（tag `v0.2.0`） | 外壳「更多」行：按能力探测决定列不列、可排序与隐藏 |
 
 ---
 
